@@ -1,11 +1,11 @@
-prefix=${pcfiledir}/../..
+prefix=@PREFIX@
 exec_prefix=${prefix}
-libdir=${prefix}/lib
-includedir=${prefix}/include
+libdir=@LIBDIR@
+includedir=@INCLUDEDIR@
 
 Name: FSLite
 Description: Embedded file engine with a C ABI, SQLite-backed volume format
-Version: @VERSION@
+Version: 0.1.0
 Cflags: -I${includedir}
 Libs: -L${libdir} -lfslite
 Libs.private: -lpthread -ldl -lm

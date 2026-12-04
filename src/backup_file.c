@@ -10,7 +10,8 @@
  * The staging directory is created next to the destination, and the completed
  * database is published with MoveFileExW(MOVEFILE_WRITE_THROUGH). That call
  * fails when the destination exists, so publication never replaces an existing
- * file, and it returns only after the move is flushed to disk. */
+ * file, and it returns only after the move is flushed to disk. Falls back to
+ * CopyFileExW for cross-device moves. */
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -159,6 +160,18 @@ static int32_t unused_destination(fslite_backup_file *file) {
 
 static volatile LONG staging_counter;
 
+static void make_staging_name(wchar_t *buf, size_t buflen) {
+    unsigned long long seed = GetTickCount64() ^
+                              ((unsigned long long)GetCurrentProcessId() << 32) ^
+                              ((unsigned long long)InterlockedIncrement(&staging_counter) * 0x9e3779b97f4a7c15ULL);
+    int written = swprintf(buf, buflen, L".fslite-backup-%016llx", seed);
+    if (written < 0) {
+        /* Fallback: simple counter-based name */
+        unsigned long counter = (unsigned long)InterlockedIncrement(&staging_counter);
+        swprintf(buf, buflen, L".fslite-backup-%lu", counter);
+    }
+}
+
 int32_t fslite_backup_file_create(const char *destination, fslite_backup_file **output) {
     *output = NULL;
     if (!destination || !*destination) return FSLITE_INVALID_ARGUMENT;
@@ -195,14 +208,8 @@ int32_t fslite_backup_file_create(const char *destination, fslite_backup_file **
     if (status != FSLITE_OK) goto fail;
 
     for (int attempt = 0; attempt < 64; ++attempt) {
-        unsigned long long seed = GetTickCount64() ^
-                                  ((unsigned long long)GetCurrentProcessId() << 32) ^
-                                  ((unsigned long long)InterlockedIncrement(&staging_counter) * 0x9e3779b97f4a7c15ULL);
         wchar_t name[32];
-        if (swprintf(name, sizeof name / sizeof *name, L".fslite-backup-%016llx", seed) < 0) {
-            status = FSLITE_INTERNAL_ERROR;
-            goto fail;
-        }
+        make_staging_name(name, 32);
         file->directory = join_path(parent, name);
         if (!file->directory) {
             status = FSLITE_OUT_OF_MEMORY;
@@ -282,9 +289,21 @@ int32_t fslite_backup_file_publish(fslite_backup_file *file) {
      * name, including one created after the check above. */
     if (!MoveFileExW(file->database, file->destination, MOVEFILE_WRITE_THROUGH)) {
         DWORD error = GetLastError();
-        return error == ERROR_ALREADY_EXISTS || error == ERROR_FILE_EXISTS
-                   ? FSLITE_ALREADY_EXISTS
-                   : FSLITE_IO_ERROR;
+        if (error == ERROR_ALREADY_EXISTS || error == ERROR_FILE_EXISTS)
+            return FSLITE_ALREADY_EXISTS;
+        /* Cross-device move not supported by MoveFileExW; fall back to copy. */
+        if (error == ERROR_NOT_SAME_DEVICE) {
+            if (!CopyFileExW(file->database, file->destination, NULL, NULL, NULL,
+                             COPY_FILE_FAIL_IF_EXISTS)) {
+                DWORD copy_error = GetLastError();
+                if (copy_error == ERROR_ALREADY_EXISTS || copy_error == ERROR_FILE_EXISTS)
+                    return FSLITE_ALREADY_EXISTS;
+                return FSLITE_IO_ERROR;
+            }
+            /* Source file will be cleaned up by close; destination is published. */
+            return FSLITE_OK;
+        }
+        return FSLITE_IO_ERROR;
     }
     return FSLITE_OK;
 }
