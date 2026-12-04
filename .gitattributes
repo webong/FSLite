@@ -1,0 +1,14 @@
+# Enforce LF line endings on all platforms
+* text=auto eol=lf
+
+# Explicitly mark Zig and C source files
+*.zig text eol=lf
+*.c text eol=lf
+*.h text eol=lf
+*.cpp text eol=lf
+*.hpp text eol=lf
+*.md text eol=lf
+
+# Binary files (if any)
+*.png binary
+*.pdf binary
