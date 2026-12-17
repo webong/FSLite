@@ -117,8 +117,10 @@ jobs:
       - name: Compile the public C++ header
         run: |
           printf '#include "fslite.h"\n#include "fslite.hpp"\nint main() { return 0; }\n' > "$RUNNER_TEMP/header.cc"
+          # zig c++ always passes -c, so compile an object rather than using
+          # -fsyntax-only (which -Werror reports as an unused argument).
           zig c++ -std=c++17 -Wall -Wextra -Werror -Izig-out/include \
-            -fsyntax-only "$RUNNER_TEMP/header.cc"
+            -c "$RUNNER_TEMP/header.cc" -o "$RUNNER_TEMP/header.o"
 
   cross-target:
     name: cross-target build and link
