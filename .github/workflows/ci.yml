@@ -100,6 +100,10 @@ jobs:
         run: zig build test install -Doptimize=${{ matrix.optimize }}
 
       - name: Exercise the command-line tool
+        env:
+          # Git Bash would otherwise rewrite volume paths like /input.txt into
+          # host paths before fslite.exe sees them.
+          MSYS_NO_PATHCONV: "1"
         run: |
           work="$RUNNER_TEMP/fslite-cli"
           mkdir -p "$work"
