@@ -24,7 +24,50 @@
 } } while (0)
 #define OK(call) STATUS(call, FSLITE_OK)
 
+#include "sqlite3.h"
+
 static wchar_t directory[MAX_PATH];
+
+/* Replays the engine's export sequence directly against SQLite, holding an
+ * open handle on the staging file exactly as backup_file.c does, and prints
+ * each result. Called only when an export fails, so a CI failure reports the
+ * failing SQLite step and message rather than a bare status code. */
+static void diagnose_export(const char *source_path, const char *staging_dir) {
+    fprintf(stderr, "--- export diagnostics ---\n");
+    char database[4096];
+    CHECK(snprintf(database, sizeof database, "%s\\volume.sqlite", staging_dir) < (int)sizeof database);
+    wchar_t wide_dir[4096], wide_db[4096];
+    CHECK(MultiByteToWideChar(CP_UTF8, 0, staging_dir, -1, wide_dir, 4096) > 0);
+    CHECK(MultiByteToWideChar(CP_UTF8, 0, database, -1, wide_db, 4096) > 0);
+    fprintf(stderr, "CreateDirectoryW: %d (err %lu)\n", CreateDirectoryW(wide_dir, NULL),
+            (unsigned long)GetLastError());
+    HANDLE held = CreateFileW(wide_db, GENERIC_READ | GENERIC_WRITE,
+                              FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+                              CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+    fprintf(stderr, "CreateFileW: %s (err %lu)\n", held == INVALID_HANDLE_VALUE ? "failed" : "ok",
+            (unsigned long)GetLastError());
+    sqlite3 *source = NULL, *dest = NULL;
+    int rc = sqlite3_open_v2(source_path, &source, SQLITE_OPEN_READWRITE, NULL);
+    fprintf(stderr, "open source: %d %s\n", rc, sqlite3_errmsg(source));
+    rc = sqlite3_open_v2(database, &dest, SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX, NULL);
+    fprintf(stderr, "open staging: %d %s\n", rc, sqlite3_errmsg(dest));
+    rc = sqlite3_exec(dest, "PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL; PRAGMA trusted_schema=OFF;",
+                      NULL, NULL, NULL);
+    fprintf(stderr, "pragmas: %d %s\n", rc, sqlite3_errmsg(dest));
+    sqlite3_backup *copy = sqlite3_backup_init(dest, "main", source, "main");
+    fprintf(stderr, "backup_init: %s %d %s\n", copy ? "ok" : "null", sqlite3_errcode(dest), sqlite3_errmsg(dest));
+    if (copy) {
+        do rc = sqlite3_backup_step(copy, 256); while (rc == SQLITE_OK);
+        fprintf(stderr, "backup_step: %d %s\n", rc, sqlite3_errmsg(dest));
+        rc = sqlite3_backup_finish(copy);
+        fprintf(stderr, "backup_finish: %d %s\n", rc, sqlite3_errmsg(dest));
+    }
+    fprintf(stderr, "close staging: %d\n", sqlite3_close(dest));
+    sqlite3_close(source);
+    if (held != INVALID_HANDLE_VALUE) CloseHandle(held);
+    DeleteFileW(wide_db);
+    RemoveDirectoryW(wide_dir);
+}
 
 static void path(char *out, size_t capacity, const char *name) {
     char utf8[MAX_PATH * 4];
@@ -103,7 +146,15 @@ int main(void) {
     OK(fslite_write(volume, "/hello", "windows", 7));
 
     // One-call export publishes a complete, readable destination.
-    OK(fslite_export(volume, destination));
+    fslite_status exported = fslite_export(volume, destination);
+    if (exported != FSLITE_OK) {
+        char staging[4096];
+        path(staging, sizeof staging, "diagnostic-staging");
+        fslite_close(volume);
+        volume = NULL;
+        diagnose_export(source, staging);
+    }
+    OK(exported);
     CHECK(exists("export.fslite"));
     OK(fslite_open(destination, 0, &copy));
     content(copy, "/hello", "windows");
