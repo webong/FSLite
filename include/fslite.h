@@ -320,6 +320,18 @@ fslite_status fslite_backup_finish(fslite_backup *backup);
  */
 void fslite_backup_close(fslite_backup *backup);
 
+/* Fault injection - test only. Not part of the stable ABI contract; may change
+ * or be removed without notice. Allocation failures are injected through the
+ * engine's allocator, so any allocation site can be made to fail.
+ *
+ * fslite_fault_set_injection(n): allow n allocations, then fail the next with
+ * OUT_OF_MEMORY. n=0 fails the very next allocation.
+ * fslite_fault_reset(): clear fault state; all allocations succeed.
+ * fslite_fault_remaining(): allocations left before the next failure. */
+fslite_status fslite_fault_set_injection(uint32_t count);
+void fslite_fault_reset(void);
+uint32_t fslite_fault_remaining(void);
+
 #ifdef __cplusplus
 }
 #endif

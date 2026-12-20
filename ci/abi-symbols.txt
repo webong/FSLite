@@ -17,6 +17,9 @@ fslite_check
 fslite_close
 fslite_commit
 fslite_export
+fslite_fault_remaining
+fslite_fault_reset
+fslite_fault_set_injection
 fslite_get_volume_stats
 fslite_in_transaction
 fslite_inspect

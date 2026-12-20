@@ -3,8 +3,61 @@ pub const c = @cImport({
     @cInclude("sqlite3.h");
     @cInclude("backup_file.h");
 });
-const allocator = std.heap.c_allocator;
 pub const chunk_size = 64 * 1024;
+
+// ---------------------------------------------------------------------------
+// Fault injection for tests
+//
+// `allocator` may be swapped for a FaultAllocator to simulate out-of-memory
+// conditions at every allocation point. Tests save/restore it around each
+// injected scenario. SQLite-internal allocations are not covered here; they
+// are exercised through SQLite's own fault-injection interface when built
+// with SQLITE_TEST.
+//
+// Usage from C:
+//   fslite_fault_set_injection(n);   // allow n allocations, then fail
+//   fslite_fault_reset();            // clear fault state
+// ---------------------------------------------------------------------------
+var allocator: std.mem.Allocator = .{
+    .ptr = undefined,
+    .vtable = &fault_allocator_vtable,
+};
+
+pub var fault_inject_oom: bool = false;
+pub var fault_remaining: usize = 0;
+
+const fault_allocator_vtable: std.mem.Allocator.VTable = .{
+    .alloc = faultAlloc,
+    .resize = faultResize,
+    .remap = faultRemap,
+    .free = faultFree,
+};
+
+fn faultAlloc(ptr: *anyopaque, len: usize, alignment: std.mem.Alignment, ret_addr: usize) ?[*]u8 {
+    _ = ptr;
+    if (fault_inject_oom and fault_remaining == 0) return null;
+    if (fault_remaining > 0) fault_remaining -= 1;
+    return std.heap.c_allocator.rawAlloc(len, alignment, ret_addr);
+}
+
+fn faultResize(ptr: *anyopaque, memory: []u8, alignment: std.mem.Alignment, new_len: usize, ret_addr: usize) bool {
+    _ = ptr;
+    if (fault_inject_oom and fault_remaining == 0) return false;
+    if (fault_remaining > 0) fault_remaining -= 1;
+    return std.heap.c_allocator.rawResize(memory, alignment, new_len, ret_addr);
+}
+
+fn faultRemap(ptr: *anyopaque, memory: []u8, alignment: std.mem.Alignment, new_len: usize, ret_addr: usize) ?[*]u8 {
+    _ = ptr;
+    if (fault_inject_oom and fault_remaining == 0) return null;
+    if (fault_remaining > 0) fault_remaining -= 1;
+    return std.heap.c_allocator.rawRemap(memory, alignment, new_len, ret_addr);
+}
+
+fn faultFree(ptr: *anyopaque, memory: []u8, alignment: std.mem.Alignment, ret_addr: usize) void {
+    _ = ptr;
+    std.heap.c_allocator.rawFree(memory, alignment, ret_addr);
+}
 
 pub const Error = error{
     InvalidArgument,

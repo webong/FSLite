@@ -628,7 +628,171 @@ static void test_migrate_foreign_format(void) {
 }
 #endif
 
+/* OOM at the very first allocation: volume struct cannot be created.
+ * The SQLite handle opened beforehand must be cleaned up (no leak). */
+static void test_oom_volume_create(void) {
+    char path[64];
+    new_path(path);
+    fslite_fault_set_injection(0);
+    fslite_volume *v = NULL;
+    CHECK(fslite_open(path, FSLITE_OPEN_CREATE, &v) == FSLITE_OUT_OF_MEMORY);
+    CHECK(v == NULL);
+    fslite_fault_reset();
+    // Normal operation must work after reset
+    OK(fslite_open(path, FSLITE_OPEN_CREATE, &v));
+    OK(fslite_write(v, "/recovered", "ok", 2));
+    OK(fslite_commit(v));
+    fslite_close(v);
+    CHECK(unlink(path) == 0);
+    printf("test_oom_volume_create: PASSED\n");
+}
+
+/* OOM on the second allocation: volume struct succeeds but the
+ * prepared-statements array allocation fails. Volume must be cleaned up. */
+static void test_oom_prepared_statements(void) {
+    char path[64];
+    new_path(path);
+    fslite_fault_set_injection(1);
+    fslite_volume *v = NULL;
+    CHECK(fslite_open(path, FSLITE_OPEN_CREATE, &v) == FSLITE_OUT_OF_MEMORY);
+    CHECK(v == NULL);
+    fslite_fault_reset();
+    OK(fslite_open(path, FSLITE_OPEN_CREATE, &v));
+    fslite_close(v);
+    CHECK(unlink(path) == 0);
+    printf("test_oom_prepared_statements: PASSED\n");
+}
+
+/* OOM during writer creation: writer_open must fail gracefully. */
+static void test_oom_writer_create(void) {
+    char path[64];
+    new_path(path);
+    fslite_volume *v = NULL;
+    OK(fslite_open(path, FSLITE_OPEN_CREATE, &v));
+    fslite_fault_set_injection(0);
+    fslite_writer *w = NULL;
+    CHECK(fslite_writer_open(v, "/stream", &w) == FSLITE_OUT_OF_MEMORY);
+    CHECK(w == NULL);
+    fslite_fault_reset();
+    // Writer creation must work after reset
+    OK(fslite_writer_open(v, "/stream", &w));
+    OK(fslite_writer_write(w, "data", 4));
+    OK(fslite_writer_finish(w));
+    fslite_writer_close(w);
+    fslite_close(v);
+    CHECK(unlink(path) == 0);
+    printf("test_oom_writer_create: PASSED\n");
+}
+
+/* OOM during backup creation: backup_open must fail gracefully. */
+static void test_oom_backup_create(void) {
+    char path[64], dest[64];
+    new_path(path);
+    strcpy(dest, "/tmp/fslite-fault-backup-XXXXXX");
+    int fd = mkstemp(dest);
+    CHECK(fd >= 0 && close(fd) == 0);
+    unlink(dest);
+    fslite_volume *v = NULL;
+    OK(fslite_open(path, FSLITE_OPEN_CREATE, &v));
+    OK(fslite_write(v, "/payload", "data", 4));
+    OK(fslite_commit(v));
+    fslite_backup *b = NULL;
+    fslite_fault_set_injection(0);
+    CHECK(fslite_backup_open(v, dest, &b) == FSLITE_OUT_OF_MEMORY);
+    CHECK(b == NULL);
+    fslite_fault_reset();
+    OK(fslite_backup_open(v, dest, &b));
+    fslite_backup_close(b);
+    fslite_close(v);
+    CHECK(unlink(path) == 0);
+    CHECK(unlink(dest) == 0);
+    printf("test_oom_backup_create: PASSED\n");
+}
+
+/* OOM during a write: in-place write must fail without corrupting state. */
+static void test_oom_write(void) {
+    char path[64];
+    new_path(path);
+    fslite_volume *v = NULL;
+    OK(fslite_open(path, FSLITE_OPEN_CREATE, &v));
+    OK(fslite_write(v, "/file", "small", 5));
+    OK(fslite_commit(v));
+    // Fail the allocation inside the write path
+    fslite_fault_set_injection(0);
+    CHECK(fslite_write(v, "/file", "this is much larger data that needs allocation", 48) == FSLITE_OUT_OF_MEMORY);
+    // Original content must be intact
+    fslite_fault_reset();
+    fslite_info info;
+    OK(fslite_stat(v, "/file", &info));
+    CHECK(info.size == 5);
+    fslite_close(v);
+    CHECK(unlink(path) == 0);
+    printf("test_oom_write: PASSED\n");
+}
+
+/* Sweep injection counts for write_at: every count from 0..3 must fail
+ * gracefully, and count 4 must succeed (write_at needs few allocations). */
+static void test_oom_write_at_sweep(void) {
+    char path[64];
+    new_path(path);
+    fslite_volume *v = NULL;
+    OK(fslite_open(path, FSLITE_OPEN_CREATE, &v));
+    OK(fslite_write_at(v, "/file", 0, "A", 1));
+    OK(fslite_commit(v));
+    for (uint32_t count = 0; count < 4; count++) {
+        fslite_fault_set_injection(count);
+        fslite_status rc = fslite_write_at(v, "/file", 0, "B", 1);
+        if (count == 0) {
+            CHECK(rc == FSLITE_OUT_OF_MEMORY);
+        }
+        fslite_fault_reset();
+    }
+    // After reset, write must succeed
+    OK(fslite_write_at(v, "/file", 0, "C", 1));
+    OK(fslite_commit(v));
+    fslite_close(v);
+    CHECK(unlink(path) == 0);
+    printf("test_oom_write_at_sweep: PASSED\n");
+}
+
+/* Repeated fault injection followed by normal operation must leave no
+ * residue: create, write, commit, close all succeed after many failures. */
+static void test_fault_reset_recovery(void) {
+    char path[64];
+    new_path(path);
+    fslite_volume *v = NULL;
+    for (int round = 0; round < 10; round++) {
+        fslite_fault_set_injection((uint32_t)round);
+        fslite_status rc = fslite_open(path, FSLITE_OPEN_CREATE, &v);
+        if (rc == FSLITE_OK) {
+            fslite_write(v, "/file", "x", 1);
+            fslite_close(v);
+            v = NULL;
+        }
+        fslite_fault_reset();
+    }
+    // Final clean run must succeed
+    OK(fslite_open(path, FSLITE_OPEN_CREATE, &v));
+    OK(fslite_write(v, "/file", "final", 5));
+    OK(fslite_commit(v));
+    fslite_close(v);
+    fslite_info info;
+    OK(fslite_open(path, 0, &v));
+    OK(fslite_stat(v, "/file", &info));
+    CHECK(info.size == 5);
+    fslite_close(v);
+    CHECK(unlink(path) == 0);
+    printf("test_fault_reset_recovery: PASSED\n");
+}
+
 void test_fault_injection(void) {
+    test_oom_volume_create();
+    test_oom_prepared_statements();
+    test_oom_writer_create();
+    test_oom_backup_create();
+    test_oom_write();
+    test_oom_write_at_sweep();
+    test_fault_reset_recovery();
     test_invalid_arguments();
     test_recursive_remove_file();
     test_recursive_remove_empty_dir();

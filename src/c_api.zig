@@ -418,3 +418,28 @@ fn c_api_scalar(db: *engine.c.sqlite3, sql: [:0]const u8) engine.Error!i64 {
     if (rc != engine.c.SQLITE_ROW) try engine.check(rc);
     return engine.c.sqlite3_column_int64(stmt, 0);
 }
+
+// =============================================================================
+// Fault injection - C ABI exports (test only)
+// =============================================================================
+
+// Set how many allocator calls succeed before the next one fails with
+// FSLITE_OUT_OF_MEMORY. A count of 0 fails the very next allocation. Call
+// fslite_fault_reset() to clear. Returns 0 on success.
+export fn fslite_fault_set_injection(count: u32) i32 {
+    engine.fault_inject_oom = true;
+    engine.fault_remaining = @intCast(count);
+    return 0;
+}
+
+// Clear fault-injection state. All subsequent allocations succeed.
+export fn fslite_fault_reset() void {
+    engine.fault_inject_oom = false;
+    engine.fault_remaining = 0;
+}
+
+// Return the number of allocations remaining before the next failure.
+export fn fslite_fault_remaining() u32 {
+    return @intCast(engine.fault_remaining);
+}
+
