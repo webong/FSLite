@@ -1,0 +1,29 @@
+# FSLite Debian package control file
+
+Package: libfslite-dev
+Version: 0.2.0
+Section: libdevel
+Architecture: any
+Maintainer: FSLite Project <maintainers@webong.github.io>
+Description: Embedded file engine with a C ABI, SQLite-backed volume format
+ FSLite is an embedded file engine written in Zig, with a C ABI and a
+ SQLite-backed volume format. Host applications link the engine directly.
+ It needs no server, event loop, garbage collector, or background service.
+ .
+ This package provides the development files (headers, static library,
+ pkg-config file) needed to compile applications against FSLite.
+ .
+ The fslite command-line tool is provided in the fslite-cli package.
+
+Package: fslite-cli
+Version: 0.2.0
+Section: utils
+Architecture: any
+Depends: libfslite-dev (= ${binary:Version})
+Maintainer: FSLite Project <maintainers@webong.github.io>
+Description: Command-line tool for FSLite volumes
+ Provides the fslite command-line front end for managing FSLite volumes:
+ create, ls, stat, cat, put, get, mkdir, rm, mv, check, backup, stats,
+ version.
+ .
+ Depends on libfslite-dev for the shared library.
