@@ -156,6 +156,7 @@ jobs:
             -std=c11 -Wall -Wextra -Werror -Iinclude -Isrc -Ivendor/sqlite \
             tests/fuzz/fuzz_target.c zig-out/lib/libfslite.a \
             -o /tmp/fuzz_fslite -lpthread -ldl -lm
+          mkdir -p /tmp/fuzz-artifacts
           /tmp/fuzz_fslite -max_len=1024 -max_total_time=60 -artifact_prefix=/tmp/fuzz-artifacts/
 
   windows:
