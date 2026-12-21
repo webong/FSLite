@@ -107,17 +107,16 @@ jobs:
 
       - name: Run smoke tests with ASan+UBSan
         run: |
-          zig cc -fsanitize=address,undefined -fno-omit-frame-pointer \
-            -std=c11 -Wall -Wextra -Werror -Izig-out/include \
-            examples/basic.c examples/stream.c examples/backup.c \
-            examples/random_access.c \
-            zig-out/lib/libfslite.a -o /tmp/fslite-asan-smoke \
-            -lpthread -ldl -lm
+          for example in basic stream backup random_access; do
+            zig cc -fsanitize=address,undefined -fno-omit-frame-pointer \
+              -std=c11 -Wall -Wextra -Werror -Izig-out/include \
+              examples/$example.c zig-out/lib/libfslite.a \
+              -o /tmp/fslite-asan-$example -lpthread -ldl -lm
+          done
           work=$(mktemp -d)
-          /tmp/fslite-asan-smoke "$work/source.fslite"
-          /tmp/fslite-asan-smoke "$work/edited.fslite" 2>/dev/null || true
-          printf 'Sanitizer smoke\n' | /tmp/fslite-asan-smoke "$work/source.fslite" /stream.txt
-          /tmp/fslite-asan-smoke "$work/source.fslite" "$work/backup.fslite"
+          /tmp/fslite-asan-basic "$work/source.fslite"
+          /tmp/fslite-asan-backup "$work/source.fslite" "$work/backup.fslite"
+          printf 'Sanitizer smoke\n' | /tmp/fslite-asan-stream "$work/source.fslite" /stream.txt
           rm -rf "$work"
 
   fuzz:
@@ -153,7 +152,7 @@ jobs:
 
       - name: Build and run libFuzzer target
         run: |
-          cc -fsanitize=fuzzer,address,undefined -fno-omit-frame-pointer \
+          clang -fsanitize=fuzzer,address,undefined -fno-omit-frame-pointer \
             -std=c11 -Wall -Wextra -Werror -Iinclude -Isrc -Ivendor/sqlite \
             tests/fuzz/fuzz_target.c zig-out/lib/libfslite.a \
             -o /tmp/fuzz_fslite -lpthread -ldl -lm
