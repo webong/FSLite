@@ -1,0 +1,75 @@
+{
+  "apiVersion": "ext.io/v1",
+  "artifacts": [
+    {
+      "name": "main",
+      "path": "fslite-adapter",
+      "sha256": ""
+    },
+    {
+      "name": "main-windows",
+      "path": "fslite-adapter.exe",
+      "sha256": "",
+      "os": "windows"
+    }
+  ],
+  "entrypoints": [
+    {
+      "name": "main",
+      "runtime": "argv",
+      "artifact": "main",
+      "protocols": [
+        "ext.adapter/2.0"
+      ]
+    },
+    {
+      "name": "main.windows",
+      "runtime": "argv",
+      "artifact": "main-windows",
+      "protocols": [
+        "ext.adapter/2.0"
+      ]
+    }
+  ],
+  "metadata": {
+    "ctx.adapter/v1": {
+      "description": "FSLite embedded file engine adapter for Ext",
+      "runtime": "computer",
+      "surfaces": [
+        "shell"
+      ],
+      "selector_key": "fslite_volume",
+      "commands": [
+        "fslite"
+      ]
+    }
+  },
+  "kind": "package",
+  "identity": {
+    "id": "fslite",
+    "revision": ""
+  },
+  "contracts": [
+    {
+      "name": "ext.adapter",
+      "version": "2.0",
+      "operations": [
+        {
+          "name": "list"
+        },
+        {
+          "name": "validate"
+        },
+        {
+          "name": "run"
+        },
+        {
+          "name": "doctor"
+        },
+        {
+          "name": "open"
+        }
+      ]
+    }
+  ]
+}

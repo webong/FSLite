@@ -1,0 +1,9 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/src/vcpkg-tool.schema.json",
+  "name": "fslite",
+  "version-string": "0.2.0",
+  "description": "Embedded file engine with a C ABI, SQLite-backed volume format",
+  "homepage": "https://github.com/webong/FSLite",
+  "license": "MIT",
+  "dependencies": []
+}
