@@ -63,6 +63,63 @@ jobs:
           zig build build-bench -Doptimize=${{ matrix.optimize }}
           bash ci/benchmark-regression.sh
 
+  sanitizers:
+    name: AddressSanitizer + UndefinedBehaviorSanitizer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read pinned Zig version
+        id: zig-version
+        run: echo "version=$(cat .zig-version)" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Zig
+        uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: ${{ steps.zig-version.outputs.version }}
+          cache-key: sanitizers
+
+      - name: Verify compiler version and formatting
+        run: |
+          test "$(zig version)" = "$(cat .zig-version)"
+          zig fmt --check build.zig src/*.zig
+
+      - name: Build library (Debug, with sanitizer runtimes bundled)
+        run: zig build install -Doptimize=Debug
+
+      - name: Compile and run C ABI tests with ASan+UBSan
+        run: |
+          zig cc -fsanitize=address,undefined -fno-omit-frame-pointer \
+            -std=c11 -Wall -Wextra -Werror -Iinclude -Isrc -Ivendor/sqlite \
+            tests/abi.c tests/namespace.c tests/backup.c tests/random_access.c \
+            tests/integrity.c tests/transactions.c tests/fault_injection.c \
+            tests/statement_reuse.c \
+            zig-out/lib/libfslite.a -o /tmp/fslite-asan-test \
+            -lpthread -ldl -lm
+          /tmp/fslite-asan-test
+
+      - name: Run smoke tests with ASan+UBSan
+        run: |
+          zig cc -fsanitize=address,undefined -fno-omit-frame-pointer \
+            -std=c11 -Wall -Wextra -Werror -Izig-out/include \
+            examples/basic.c examples/stream.c examples/backup.c \
+            examples/random_access.c \
+            zig-out/lib/libfslite.a -o /tmp/fslite-asan-smoke \
+            -lpthread -ldl -lm
+          work=$(mktemp -d)
+          /tmp/fslite-asan-smoke "$work/source.fslite"
+          /tmp/fslite-asan-smoke "$work/edited.fslite" 2>/dev/null || true
+          printf 'Sanitizer smoke\n' | /tmp/fslite-asan-smoke "$work/source.fslite" /stream.txt
+          /tmp/fslite-asan-smoke "$work/source.fslite" "$work/backup.fslite"
+          rm -rf "$work"
+
   windows:
     name: ${{ matrix.os }} / ${{ matrix.optimize }}
     runs-on: ${{ matrix.os }}
