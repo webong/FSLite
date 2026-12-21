@@ -33,6 +33,20 @@ export fn fslite_abi_version() u32 {
     return 7;
 }
 
+// Returns nonzero if the running library's ABI is compatible with the
+// given major.minor version. Compatibility means the library implements
+// every symbol and semantic the consumer expects. A library is compatible
+// with itself and with any earlier minor version of the same major release.
+// Returns 1 if compatible, 0 otherwise.
+export fn fslite_abi_compatible(major: u32, minor: u32) i32 {
+    const current = fslite_abi_version();
+    const current_major = current / 100;
+    const current_minor = current % 100;
+    if (major > current_major) return 0;
+    if (major == current_major and minor > current_minor) return 0;
+    return 1;
+}
+
 export fn fslite_status_string(code: i32) [*:0]const u8 {
     return switch (code) {
         0 => "ok",

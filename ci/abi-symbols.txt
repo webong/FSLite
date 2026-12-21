@@ -1,3 +1,4 @@
+fslite_abi_compatible
 fslite_abi_version
 fslite_backup_close
 fslite_backup_finish

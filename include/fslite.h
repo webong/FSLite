@@ -33,6 +33,20 @@ typedef int32_t fslite_status;
 #define FSLITE_UNSUPPORTED      15
 #define FSLITE_DURABILITY_UNCERTAIN 16
 
+/* Mark a symbol as deprecated. Deprecated symbols remain available for at
+ * least one major release after deprecation. Consumers should migrate away
+ * before the next major release. */
+#if defined(__clang__) || defined(__GNUC__)
+#define FSLITE_DEPRECATED __attribute__((deprecated))
+#define FSLITE_DEPRECATED_MSG(msg) __attribute__((deprecated(msg)))
+#elif defined(_MSC_VER)
+#define FSLITE_DEPRECATED __declspec(deprecated)
+#define FSLITE_DEPRECATED_MSG(msg) __declspec(deprecated(msg))
+#else
+#define FSLITE_DEPRECATED
+#define FSLITE_DEPRECATED_MSG(msg)
+#endif
+
 #define FSLITE_OPEN_CREATE UINT32_C(1)
 #define FSLITE_OPEN_SPARSE UINT32_C(2) /* Skip storing all-zero chunks */
 #define FSLITE_FILE        UINT32_C(1)
@@ -92,6 +106,12 @@ typedef struct fslite_volume_stats {
 } fslite_volume_stats;
 
 uint32_t fslite_abi_version(void);
+/* Returns nonzero if the running library's ABI is compatible with the
+ * given major.minor version. Compatibility means the library implements
+ * every symbol and semantic the consumer expects. A library is compatible
+ * with itself and with any earlier minor version of the same major release.
+ * Returns 1 if compatible, 0 otherwise. */
+int32_t fslite_abi_compatible(uint32_t major, uint32_t minor);
 /* Returns static storage, never free it. Unknown codes return "unknown status". */
 const char *fslite_status_string(fslite_status status);
 
